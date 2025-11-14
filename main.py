@@ -1,4 +1,33 @@
-def main(params: dict):
+def main(
+    template_file,
+    output_path: str,
+    classOfInsurance: str = "",
+    policyForm: str = "",
+    insuredName: str = "",
+    correspondenceAddress: str = "",
+    business: str = "",
+    periodOfInsurance: str = "",
+    totalSumInsured: str = "",
+    sections: list = None,
+):
+    """
+    Renders a .docx template using the manual zipfile/jinja2 method.
+
+    Args:
+        template_file: The template .docx file as bytes, or a string path to the file
+        output_path: Path where the filled .docx file will be saved
+        classOfInsurance: Class of insurance value
+        policyForm: Policy form value
+        insuredName: Insured name value
+        correspondenceAddress: Correspondence address value
+        business: Business value
+        periodOfInsurance: Period of insurance value
+        totalSumInsured: Total sum insured value
+        sections: List of section dictionaries with title, content, sumInsured, indemnityPeriod, and clauses
+
+    Returns:
+        str: Path to the saved output file, or None if an error occurred
+    """
     import json
     import zipfile
     import io
@@ -6,9 +35,14 @@ def main(params: dict):
     import re
     from jinja2 import Template, Environment
 
-    """
-    Renders a .docx template using the manual zipfile/jinja2 method.
-    """
+    # If template_file is a string (path), read it as bytes
+    if isinstance(template_file, str):
+        if not os.path.exists(template_file):
+            print(f"!!! ERROR: Template file not found at '{template_file}'")
+            return None
+        with open(template_file, "rb") as f:
+            template_file = f.read()
+        print(f"Read template from file path: {len(template_file)} bytes")
 
     def clean_xml_for_jinja(xml_content: str) -> str:
         """
@@ -73,39 +107,34 @@ def main(params: dict):
 
         return xml_content
 
-    template_path = "slip_template.docx"
-    output_path = "filled_slip.docx"
+    # Initialize sections list if None
+    if sections is None:
+        sections = []
+
+    # Validate that template_file is now bytes
+    if not isinstance(template_file, bytes):
+        print(
+            f"!!! ERROR: template_file must be bytes or str, got {type(template_file).__name__}"
+        )
+        return None
 
     print(f"--- Starting Local DOCX Test ---")
-    print(f"Template: {template_path}")
-    print(f"Output:   {output_path}")
-
-    # 1. Check if template file exists
-    if not os.path.exists(template_path):
-        print(f"!!! ERROR: Template file not found at '{template_path}'")
-        print(
-            "Please make sure 'slip_template.docx' is in the same directory as this script."
-        )
-        return
+    print(f"Template: {len(template_file)} bytes")
 
     # 2. Build placeholder → value mapping (context)
     context = {
-        "classOfInsurance": params.get("classOfInsurance", ""),
-        "policyForm": params.get("policyForm", ""),
-        "insuredName": params.get("insuredName", ""),
-        "correspondenceAddress": params.get("correspondenceAddress", ""),
-        "business": params.get("business", ""),
-        "periodOfInsurance": params.get("periodOfInsurance", ""),
-        "totalSumInsured": params.get("totalSumInsured", ""),
-        # ... add any other simple (non-loop) placeholders here ...
+        "classOfInsurance": classOfInsurance,
+        "policyForm": policyForm,
+        "insuredName": insuredName,
+        "correspondenceAddress": correspondenceAddress,
+        "business": business,
+        "periodOfInsurance": periodOfInsurance,
+        "totalSumInsured": totalSumInsured,
+        "sections": sections,
     }
 
-    # Handle the 'sections' loop
-    sections_list = params.get("sections", [])
-    context["sections"] = sections_list
-
     print(f"\nContext Keys: {list(context.keys())}")
-    print(f"Found {len(sections_list)} items for 'sections' loop.")
+    print(f"Found {len(sections)} items for 'sections' loop.")
 
     # 3. --- LOGIC: Manually render the template using zipfile and jinja2 ---
 
@@ -113,8 +142,11 @@ def main(params: dict):
     output_buffer = io.BytesIO()
 
     try:
+        # Create a BytesIO object from the template bytes
+        template_buffer = io.BytesIO(template_file)
+
         # Open the template .docx as a zip archive
-        with zipfile.ZipFile(template_path, "r") as template_zip:
+        with zipfile.ZipFile(template_buffer, "r") as template_zip:
             # Open the output .docx as a new zip archive
             with zipfile.ZipFile(
                 output_buffer, "w", zipfile.ZIP_DEFLATED
@@ -268,55 +300,64 @@ def main(params: dict):
 
     except Exception as e:
         print(f"!!! FATAL ERROR: Failed to manually render .docx template: {e}")
-        return
+        return None
 
     print("--- All files processed. Output buffer created. ---")
 
-    # 4. Save the modified document from memory to a local file
-    try:
-        with open(output_path, "wb") as f:
-            f.write(output_buffer.getvalue())
-        print(f"\n✅ Success! File saved to: {output_path}")
-    except Exception as e:
-        print(f"\n!!! ERROR: Failed to save output file: {e}")
+    # 4. Write the rendered document to the output file
+    with open(output_path, "wb") as f:
+        f.write(output_buffer.getvalue())
+    print(f"\n✅ Success! File saved to: {output_path}")
+    return output_path
 
 
 # --- This block runs the script ---
 if __name__ == "__main__":
 
     # --------------------------------------------------------------------
-    # --- ⬇️ EDIT THIS DICTIONARY WITH YOUR TEST DATA ⬇️ ---
+    # --- ⬇️ EDIT THIS DATA WITH YOUR TEST DATA ⬇️ ---
     # --------------------------------------------------------------------
-    sample_params = {
-        "classOfInsurance": "Test Property All Risks",
-        "policyForm": "Wording XYZ-123",
-        "insuredName": "Local Test Company Pte Ltd",
-        "correspondenceAddress": "123 Test Street, #01-01, Singapore 123456",
-        "business": "Manufacturing and Export",
-        "periodOfInsurance": "01 Oct 2025 to 30 Sep 2026",
-        "totalSumInsured": "SGD 10,000,000.00",
-        # This 'sections' list MUST match the structure in your template
-        "sections": [
-            {
-                "title": "Section I: Buildings",
-                "content": "On all buildings at the risk location.",
-                "sumInsured": "SGD 5,000,000",
-                "indemnityPeriod": "12 Months",
-                "clauses": [
-                    {"description": "Clause A for Section I"},
-                    {"description": "Clause B for Section I"},
-                ],
-            },
-            {
-                "title": "Section II: Contents",
-                "content": "On all machinery, stock, and other contents.",
-                "sumInsured": "SGD 5,000,000",
-                "indemnityPeriod": "24 Months",
-                "clauses": [{"description": "Clause C for Section II"}],
-            },
-        ],
-        # ... add other params as needed ...
-    }
+    template_file_path = "slip_template.docx"
+    output_file = "filled_slip.docx"
+
+    # Sample sections data
+    sample_sections = [
+        {
+            "title": "Section I: Buildings",
+            "content": "On all buildings at the risk location.",
+            "sumInsured": "SGD 5,000,000",
+            "indemnityPeriod": "12 Months",
+            "clauses": [
+                {"description": "Clause A for Section I"},
+                {"description": "Clause B for Section I"},
+            ],
+        },
+        {
+            "title": "Section II: Contents",
+            "content": "On all machinery, stock, and other contents.",
+            "sumInsured": "SGD 5,000,000",
+            "indemnityPeriod": "24 Months",
+            "clauses": [{"description": "Clause C for Section II"}],
+        },
+    ]
     # --------------------------------------------------------------------
 
-    main(sample_params)
+    # Call main - can now pass either a file path (string) or bytes
+    result = main(
+        template_file=template_file_path,  # Pass path directly - function will read it
+        output_path=output_file,
+        classOfInsurance="Test Property All Risks",
+        policyForm="Wording XYZ-123",
+        insuredName="Local Test Company Pte Ltd",
+        correspondenceAddress="123 Test Street, #01-01, Singapore 123456",
+        business="Manufacturing and Export",
+        periodOfInsurance="01 Oct 2025 to 30 Sep 2026",
+        totalSumInsured="SGD 10,000,000.00",
+        sections=sample_sections,
+    )
+
+    # Check if the file was saved successfully
+    if result:
+        print(f"\n✅ Document successfully created at: {result}")
+    else:
+        print("\n❌ Failed to create document")
